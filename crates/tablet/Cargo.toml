@@ -1,0 +1,29 @@
+[package]
+name = "portico-tablet"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+name = "portico_tablet"
+
+[dependencies]
+android-activity = { version = "=0.6.1", features = ["native-activity"] }
+ndk = { version = "=0.9.0", features = ["media", "api-level-24"] }
+ndk-sys = "=0.6.0"
+portico-wire = { path = "../wire" }
+
+[package.metadata.android]
+package = "com.portico.tablet"
+build_targets = ["aarch64-linux-android"]
+apk_name = "portico-tablet"
+
+[package.metadata.android.sdk]
+min_sdk_version = 24
+target_sdk_version = 34
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.INTERNET"
+
+[package.metadata.android.application]
+uses_cleartext_traffic = true

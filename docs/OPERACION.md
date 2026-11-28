@@ -57,36 +57,42 @@ Sin ese paso, `niri msg outputs` sigue mostrando solo `eDP-1`. Con el output ya 
 Instalar command-line tools, platform, build-tools y NDK con `sdkmanager`, y un JDK para las herramientas de build. No instalar Android Studio.
 
 ```sh
-export ANDROID_HOME=/ruta/al/sdk
-export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/<versión>
-sdkmanager --install "platforms;android-34" "build-tools;34.0.0" "ndk;<versión>"
+export ANDROID_HOME=$HOME/Android/Sdk
+export ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/25.2.9519653
+export ANDROID_NDK_HOME=$ANDROID_NDK_ROOT
+export JAVA_HOME=/usr/lib/jvm/default-jdk
+sdkmanager --sdk_root=$ANDROID_HOME 'platforms;android-33' 'build-tools;33.0.2'
 ```
 
-`minSdk` es 24. Compilar `arm64-v8a` y `armeabi-v7a`.
+NDK r25c solo acepta platforms hasta la 33, aunque `targetSdk` sea 34: tener solo la platform 34 instalada hace que `cargo apk build` falle con «Android SDK has no platforms installed». `minSdk` es 24 y `targetSdk` 34. El manifiesto lo genera `cargo-apk` desde `[package.metadata.android]`; no escribir uno a mano. El build target configurado es `aarch64-linux-android` (`arm64-v8a`).
 
 ## Build e instalación
 
 ```sh
-cargo build --release
-cargo apk build
-adb install -r android/app/target/...apk
+export PATH="$HOME/.cargo/bin:$JAVA_HOME/bin:$PATH"
+cargo build --offline --release
+cargo apk build --manifest-path crates/tablet/Cargo.toml
+adb install -r target/debug/apk/portico-tablet.apk
 ```
 
-O directo con la tablet conectada:
+`cargo apk` no tiene `--version`; `cargo apk build` es el comando correcto. Para compilar e instalar en un paso con la tablet conectada:
 
 ```sh
-cargo apk run
+cargo apk run --manifest-path crates/tablet/Cargo.toml
 ```
 
 ## Ejecución
 
+Primero dejar el output de F2 activo (`portico-host` es el watchdog que mantiene el conector y el modo). Después levantar el servidor de video y abrir la app en la tablet:
+
 ```sh
+./target/debug/portico-host --width 800 --height 1280 --fps 60
 adb reverse tcp:8787 tcp:8787
-portico-host --diagnostico
-portico-host --output card0-HDMI-A-1 --width 800 --height 1280 --fps 60
+./target/debug/portico-video --output HDMI-A-1 --width 800 --height 1280 --fps 60 --bitrate 7000
+adb shell am start -n com.portico.tablet/android.app.NativeActivity
 ```
 
-Después abrir Pórtico en la tablet. El output nuevo debe aparecer en `niri msg outputs` como `HDMI-A-1`. `portico-host` ya aplica el modo y la posición. Para hacerlo a mano:
+`portico-video` lanza solo el cliente persistente de ScreenCast (`scripts/screencast.py`) y elige de `pw-dump` el modifier `XR24:0x0200000000000901`, que es el que VA-API sabe importar. Si el nodo anuncia otro, se puede forzar con `--drm-format`. El output nuevo debe aparecer en `niri msg outputs` como `HDMI-A-1`. `portico-host` ya aplica el modo y la posición. Para hacerlo a mano:
 
 ```sh
 niri msg output HDMI-A-1 custom-mode 800x1280@60

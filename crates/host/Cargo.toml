@@ -7,4 +7,9 @@ edition = "2021"
 name = "portico-host"
 path = "src/main.rs"
 
+[[bin]]
+name = "portico-video"
+path = "src/bin/portico-video.rs"
+
 [dependencies]
+portico-wire = { path = "../wire" }

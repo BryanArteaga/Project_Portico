@@ -116,3 +116,13 @@ L1 y L2 quedan para después del 1.0.
 ## 11. Siguiente paso
 
 Escribir el esqueleto del workspace y el crate `wire`. Todavía no se descargó nada, no se crearon reglas udev ni se instaló la APK.
+
+## 12. Ajustes surgidos al implementar F3
+
+- El cliente de ScreenCast debe llamar a `RecordMonitor` antes de `Start()` y mantenerse vivo mientras dure la corriente; si el proceso muere, niri cierra el PipeWireStream. Por eso `scripts/screencast.py` queda corriendo como hijo del host.
+- `pipewiresrc` acepta `path=<node_id>` aunque la documentación recomiende `target-object=<object.serial>`. En esta sesión el nodo se obtiene del stdout del cliente D-Bus, sin depender de `jq` ni de `pw-dump` para el id.
+- El nodo HDMI de niri 26.04 expone el buffer como `video/x-raw(memory:DMABuf),format=BGRx`. Ese caps directo lo rechazan `videoconvert`, `glupload` y `vapostproc`. La ruta que funciona es anunciarlo como `video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format=XR24:0x0200000000000901`: `vapostproc` importa ese modifier vía VA-API, lo convierte a `VAMemory/NV12` y `vah264enc` codifica sin copias al sistema. El modifier se elige leyendo `pw-dump`.
+- `vah264enc aud=true` y `h264parse config-interval=-1` insertan AUD y SPS/PPS en cada IDR, lo que permite partir el stream en access units por el delimitador `00 00 01 09`. El flag `FLAG_KEYFRAME` se detecta buscando un NAL de tipo 5 dentro de la unidad.
+- En el cliente Android se alimentan las access units completas con SPS/PPS in-band y se marcan las salidas con `release_output_buffer(..., true)` para que `OMX.qcom.video.decoder.avc` renderice directo en la `ANativeWindow`. No hicieron falta `csd-0`/`csd-1`.
+- El `Feedback` se calcula desde que llega el access unit hasta que el decoder devuelve el buffer, no desde el instante de captura: mide decode + cola, no el retardo completo de extremo a extremo.
+- Con NDK r25c hace falta una platform Android ≤ 33 instalada aunque `targetSdk` sea 34 (ver `OPERACION.md`).

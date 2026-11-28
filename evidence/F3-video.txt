@@ -1,0 +1,41 @@
+F3 - Video por USB. Evidencia del 2026-11-28.
+
+Precondicion: HDMI-A-1 activo a 800x1280@59.928 en (1366, 0).
+Transporte: adb reverse tcp:8787 tcp:8787 (TCP_NODELAY).
+Tablet: HUAWEI AGS-L03, Android 7.0 (SDK 24), pantalla 800x1280, arm64-v8a.
+
+Comando del host:
+  ./target/debug/portico-video --output HDMI-A-1
+
+Inicio y cadena:
+ScreenCast node=168
+drm-format=XR24:0x0200000000000901
+cadena: pipewiresrc path=168 ! video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format=XR24:0x0200000000000901,width=800,height=1280 ! vapostproc ! VAMemory/NV12 ! vah264enc bitrate=7000 key-int-max=60 aud=true ! h264parse
+esperando tablet en 127.0.0.1:8787
+
+Handshake:
+tablet conectada: 800x1280 @ 60 fps, codec 1
+
+Latencia informada por la tablet (Feedback):
+  muestras=327 min=17ms mediana=38ms media=40.7ms max=81ms
+
+Cierre del host:
+F3 terminado: 736 frames, 0 descartados, 12430 ms
+
+Logcat de la tablet (RustStdoutStderr):
+11-28 12:10:57.560 10603 10619 I RustStdoutStderr: [portico] android_main iniciado
+11-28 12:10:57.669 10603 10619 I RustStdoutStderr: [portico] MediaCodec listo para 1280x800
+11-28 12:10:57.672 10603 10619 I RustStdoutStderr: [portico] negociado 800x1280 @ 60 fps, codec 1, 7000000 bps
+11-28 12:10:57.672 10603 10619 I RustStdoutStderr: [portico] recibiendo frames
+11-28 12:10:57.927 10603 10619 I RustStdoutStderr: [portico] keyframe pts=240 (15162 bytes)
+11-28 12:10:57.952 10603 10619 I RustStdoutStderr: [portico] formato de salida: color-range: int32(2), color-standard: int32(1), color-transfer: int32(3), mime: string(video/raw), stride: int32(896), slice-height: int32(1280), color-format: int32(2141391876), crop: unknown(9), android._dataspace: int32(260), width: int32(800), height: int32(1280)}
+11-28 12:10:58.946 10603 10619 I RustStdoutStderr: [portico] keyframe pts=300 (15135 bytes)
+11-28 12:10:59.562 10603 10619 I RustStdoutStderr: [portico] enviados=113 renderizados=97 cola=0
+11-28 12:10:59.946 10603 10619 I RustStdoutStderr: [portico] keyframe pts=360 (15152 bytes)
+11-28 12:11:00.944 10603 10619 I RustStdoutStderr: [portico] keyframe pts=420 (15163 bytes)
+  ...
+11-28 12:11:03.570 10603 10619 I RustStdoutStderr: [portico] enviados=352 renderizados=336 cola=1
+11-28 12:11:03.954 10603 10619 I RustStdoutStderr: [portico] keyframe pts=600 (15185 bytes)
+11-28 12:11:04.947 10603 10619 I RustStdoutStderr: [portico] keyframe pts=660 (15162 bytes)
+
+Captura: evidence/F3-tablet.png (patron de color de videotestsrc en la pantalla de la tablet).

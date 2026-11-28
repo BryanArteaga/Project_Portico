@@ -6,7 +6,6 @@ Regla de avance: no se pasa de fase sin evidencia ejecutable. Cada fase deja un 
 
 ### Backlog
 
-- [ ] F3 — Video por USB (M2)
 - [ ] F4 — Táctil de vuelta (M3)
 - [ ] F5 — Robustez y diagnóstico (M4)
 - [ ] F6 — Cierre de 1.0 (release)
@@ -21,6 +20,7 @@ Ninguna fase en este momento.
 - [x] F0 — Decisiones y documentación. Cerrada el 2026-11-27.
 - [x] F1 — Reconocimiento y protocolo (M0). Cerrada el 2026-11-28. Evidencia: 12 tests en verde y `tests/devices/AGS-L03.txt`.
 - [x] F2 — Output virtual en niri (M1). Cerrada el 2026-11-28. Evidencia: `evidence/F2-salida.txt` muestra `HDMI-A-1` a 800×1280@59.928 en (1366, 0) con el patrón de prueba, y el rollback a un solo output con el conector en `disconnected`.
+- [x] F3 — Video por USB (M2). Cerrada el 2026-11-28. Evidencia: `evidence/F3-video.txt` y `evidence/F3-tablet.png`: H.264 a 800×1280@60 por `adb reverse`, 736 frames sin descartes y latencia mediana de 38 ms.
 
 ### Reglas del tablero
 
@@ -72,6 +72,7 @@ Orden de entrada:
 - **Tareas:** captura PipeWire con descarte de frames viejos, encode VA-API con `vah264enc`, `adb reverse tcp:8787 tcp:8787`, app `android-activity` con `AMediaCodec` directo a `ANativeWindow`.
 - **Salida:** video visible en la tablet y primer número de latencia registrado.
 - **Aceptación:** el escritorio extendido se ve continuo, sin frames congelados, y la latencia queda documentada aunque sea alta.
+- **Estado:** completada el 2026-11-28. Latencia mediana 38 ms, media 40,7 ms, rango 17–81 ms sobre 327 muestras.
 
 ## F4 — Táctil de vuelta
 
