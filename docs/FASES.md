@@ -6,7 +6,6 @@ Regla de avance: no se pasa de fase sin evidencia ejecutable. Cada fase deja un 
 
 ### Backlog
 
-- [ ] F1 — Reconocimiento y protocolo (M0)
 - [ ] F2 — Output virtual en niri (M1)
 - [ ] F3 — Video por USB (M2)
 - [ ] F4 — Táctil de vuelta (M3)
@@ -16,11 +15,12 @@ Regla de avance: no se pasa de fase sin evidencia ejecutable. Cada fase deja un 
 
 ### En progreso
 
-Ninguna fase en este momento.
+- [ ] F2 — Output virtual en niri (M1). Iniciada el 2026-11-28.
 
 ### Completado
 
 - [x] F0 — Decisiones y documentación. Cerrada el 2026-11-27.
+- [x] F1 — Reconocimiento y protocolo (M0). Cerrada el 2026-11-28. Evidencia: 12 tests en verde y `tests/devices/AGS-L03.txt`.
 
 ### Reglas del tablero
 

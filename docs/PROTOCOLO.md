@@ -49,7 +49,7 @@ Todo en little-endian. Un único TCP sobre `adb reverse`, sin cifrado en esta ve
 | `version` | u8 | `min(host, tablet)` |
 | `width`, `height` | u16 | Modo elegido para el output |
 | `fps` | u8 | Refresco elegido |
-| `codec` | u8 | Codec elegido |
+| `codec` | u8 | Valor del bit elegido: 1 H.264, 2 HEVC, 4 AV1 |
 | `bitrate_bps` | u32 | Bitrate inicial |
 | `profile` | u8 | 0 = L0, 1 = L1, 2 = L2 |
 | `pos_x`, `pos_y` | i16 | Posición lógica del output en niri |
