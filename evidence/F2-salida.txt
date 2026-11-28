@@ -1,0 +1,43 @@
+# F2 — output virtual en niri
+# 2026-11-28T16:38:25Z
+
+## niri msg outputs
+Output "Chimei Innolux Corporation 0x14D6 Unknown" (eDP-1)
+  Current mode: 1366x768 @ 60.003 Hz (preferred)
+  Variable refresh rate: not supported
+  Physical size: 310x170 mm
+  Logical position: 0, 0
+  Logical size: 1366x768
+  Scale: 1
+  Transform: normal
+  Available modes:
+    1366x768@60.003 (current, preferred)
+    1280x720@60.003
+    1024x768@60.003
+    800x600@60.003
+    640x480@60.003
+
+Output "Unknown Unknown Unknown" (HDMI-A-1)
+  Current mode: 800x1280 @ 59.928 Hz
+  Variable refresh rate: not supported
+  Physical size: unknown
+  Logical position: 1366, 0
+  Logical size: 800x1280
+  Scale: 1
+  Transform: normal
+  Available modes:
+    800x1280@59.928 (current, custom)
+    640x480@59.940
+
+
+## conector
+connected
+
+## patrón de prueba
+10550 gst-launch-1.0 -q videotestsrc ! video/x-raw,width=800,height=1280,framerate=60/1 ! waylandsink fullscreen=true fullscreen-output=HDMI-A-1
+
+## rollback tras detener portico-host
+conector=disconnected
+Output "Chimei Innolux Corporation 0x14D6 Unknown" (eDP-1)
+  Current mode: 1366x768 @ 60.003 Hz (preferred)
+  Logical position: 0, 0

@@ -1,6 +1,6 @@
 # Operación
 
-Las verificaciones de entorno se pueden correr ya. Los comandos `portico-*` están planeados y empezarán a existir cuando avance F2.
+Las verificaciones de entorno se pueden correr ya. Desde F2 existe `portico-host`, que crea el monitor extendido en niri y lo retira al salir.
 
 ## Prechequeo, sin cambios
 
@@ -41,6 +41,17 @@ cat /sys/class/drm/card0-HDMI-A-1/status
 
 Si el `status` sigue sin ser escribible, reiniciar la sesión suele ser suficiente. No tocar otros conectores.
 
+### Evento udev para que niri vea el conector
+
+Escribir `on` en `status` cambia el conector en el kernel, pero **no genera ningún evento udev**. niri solo reescanea los conectores cuando recibe un `change` del dispositivo DRM. Después de forzar el conector hay que disparar ese evento una vez (requiere contraseña):
+
+```fish
+printf 'on' > /sys/class/drm/card0-HDMI-A-1/status
+sudo udevadm trigger --action=change --sysname-match=card0
+```
+
+Sin ese paso, `niri msg outputs` sigue mostrando solo `eDP-1`. Con el output ya visible, `portico-host` puede recrearlo sin volver a pedir `sudo`.
+
 ## Android SDK sin IDE
 
 Instalar command-line tools, platform, build-tools y NDK con `sdkmanager`, y un JDK para las herramientas de build. No instalar Android Studio.
@@ -75,11 +86,14 @@ portico-host --diagnostico
 portico-host --output card0-HDMI-A-1 --width 800 --height 1280 --fps 60
 ```
 
-Después abrir Pórtico en la tablet. El output nuevo debe aparecer en `niri msg outputs`. Para ubicarlo:
+Después abrir Pórtico en la tablet. El output nuevo debe aparecer en `niri msg outputs` como `HDMI-A-1`. `portico-host` ya aplica el modo y la posición. Para hacerlo a mano:
 
 ```sh
-niri msg output card0-HDMI-A-1 position 1280 0
+niri msg output HDMI-A-1 custom-mode 800x1280@60
+niri msg output HDMI-A-1 position set 1366 0
 ```
+
+Hay que usar `custom-mode`, no `mode`: sin EDID el conector forzado solo anuncia 640×480 y `mode` termina volviendo a ese tamaño. `custom-mode` fija los 800×1280 reales.
 
 El autostart, cuando exista, se hace con `spawn-sh-at-startup` en `~/.config/niri/config.kdl`, dentro de la sesión de niri. Nada de servicios systemd: el host usa runit con elogind.
 
@@ -95,7 +109,11 @@ sudo udevadm control --reload
 sudo udevadm trigger
 ```
 
-Al salir, el watchdog debe devolver el conector a `detect`. Verificar con `cat /sys/class/drm/card0-HDMI-A-1/status`.
+Al salir, `portico-host` devuelve el conector a `detect` y verifica con `cat /sys/class/drm/card0-HDMI-A-1/status`. Escribir `detect` tampoco emite un evento udev: niri conserva el output en su lista hasta que recibe otro `change` (o se reinicia la sesión). Para retirarlo en el momento:
+
+```fish
+sudo udevadm trigger --action=change --sysname-match=card0
+```
 
 ## Pruebas largas
 
