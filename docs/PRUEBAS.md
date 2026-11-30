@@ -17,10 +17,12 @@ La medición se hace en L0, con la tablet base, y se anota acá antes de publica
 
 | Métrica | Valor medido | Fecha | Condición |
 |---|---|---|---|
-| Latencia media | — | — | 800×1280@60, H.264, USB 2.0 |
-| Percentil 95 | — | — | Igual |
-| Frames descartados | — | — | Igual |
-| `decode_ms` medio | — | — | `OMX.qcom.video.decoder.avc` |
+| Latencia media | 40,7 ms (mediana 38 ms, 327 muestras) | 2026-11-28 | 800×1280@60, H.264, USB 2.0 |
+| Percentil 95 | no calculado; máximo observado 81 ms | 2026-11-28 | Igual |
+| Frames descartados | 0 de 736 en 12,4 s | 2026-11-28 | Igual |
+| `decode_ms` medio | no separado del ida/vuelta; rango 17–81 ms | 2026-11-28 | `OMX.qcom.video.decoder.avc` |
+
+Fuente: `evidence/F3-video.txt`. El percentil 95 queda para F6 si se decide usarlo como umbral; F3 registró el máximo, no el percentil.
 
 ## Criterios por fase
 
@@ -30,7 +32,7 @@ La medición se hace en L0, con la tablet base, y se anota acá antes de publica
 | F2 | `niri msg outputs` y patrón de prueba | Output nuevo visible; al salir vuelve a `disconnected` |
 | F3 | Video en la tablet | Imagen continua; latencia medida y registrada arriba |
 | F4 | Clic y arrastre | El cursor cruza la frontera entre paneles sin salto |
-| F5 | Desconectar y reconectar USB | Imagen y toque se recuperan sin reiniciar niri |
+| F5 | Desconectar y reconectar USB | Imagen y toque se recuperan sin reiniciar niri. Evidencia: `evidence/F5-robustez.txt` |
 | F6 | Matriz completa en la tablet base | Todos los criterios de [CONTEXTO.md](CONTEXTO.md) cumplidos |
 
 ## Regresión mínima antes de cada tag

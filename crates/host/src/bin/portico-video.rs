@@ -8,7 +8,8 @@ use std::collections::VecDeque;
 use std::env;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::Path;
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -20,9 +21,14 @@ use portico_wire::{
     SOURCE_PEN, SOURCE_TOUCH, VERSION,
 };
 
+#[path = "../bitrate.rs"]
+mod bitrate;
+#[path = "../eventos.rs"]
+mod eventos;
 #[path = "../uinput.rs"]
 mod uinput;
 
+use bitrate::{Action, BitrateController};
 use uinput::{to_output, Desktop, Touch, VirtualTouch};
 
 static RUNNING: AtomicBool = AtomicBool::new(true);
@@ -46,6 +52,7 @@ struct Options {
     fps: u8,
     bitrate_kbps: u32,
     script: String,
+    encoder_script: String,
     drm_format: Option<String>,
 }
 
@@ -59,6 +66,7 @@ impl Default for Options {
             fps: 60,
             bitrate_kbps: 7000,
             script: "scripts/screencast.py".into(),
+            encoder_script: "scripts/encode.py".into(),
             drm_format: None,
         }
     }
@@ -82,6 +90,7 @@ fn parse_args() -> Options {
                     .unwrap_or(opt.bitrate_kbps)
             }
             "--script" => opt.script = value.unwrap_or(opt.script),
+            "--encoder-script" => opt.encoder_script = value.unwrap_or(opt.encoder_script),
             "--drm-format" => opt.drm_format = value,
             _ => {}
         }
@@ -224,6 +233,58 @@ impl FrameQueue {
 
 type Connection = Arc<Mutex<Option<TcpStream>>>;
 
+/// Canal de control hacia `scripts/encode.py`. Se reconecta en cada comando:
+/// así un reinicio del codificador no deja el host con un socket cerrado.
+struct EncoderControl {
+    path: PathBuf,
+    stream: Mutex<Option<UnixStream>>,
+}
+
+impl EncoderControl {
+    fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            stream: Mutex::new(None),
+        }
+    }
+
+    fn send(&self, command: &str) -> Result<(), String> {
+        let mut guard = self.stream.lock().unwrap();
+        let linea = format!("{}\n", command);
+        let mut ultimo = String::new();
+        // El servidor Python cierra el cliente después de cada comando. Si el
+        // socket guardado ya está cerrado, se abre uno nuevo y se repite una vez.
+        for intento in 0..2 {
+            if guard.is_none() {
+                let mut conexion = None;
+                for _ in 0..10 {
+                    match UnixStream::connect(&self.path) {
+                        Ok(stream) => {
+                            conexion = Some(stream);
+                            break;
+                        }
+                        Err(_) => thread::sleep(Duration::from_millis(50)),
+                    }
+                }
+                *guard = Some(
+                    conexion.ok_or("el codificador no abrió el socket de control")?,
+                );
+            }
+            match guard.as_mut().unwrap().write_all(linea.as_bytes()) {
+                Ok(()) => return Ok(()),
+                Err(e) => {
+                    ultimo = format!("control del codificador: {}", e);
+                    *guard = None;
+                    if intento == 0 {
+                        continue;
+                    }
+                }
+            }
+        }
+        Err(ultimo)
+    }
+}
+
 /// Posición lógica actual del output extendido en niri. F2 la coloca a la
 /// derecha del panel interno; si el usuario la mueve, el puntero la sigue.
 fn output_position(output: &str) -> Result<(i32, i32), String> {
@@ -259,6 +320,8 @@ fn serve(
     queue: Arc<FrameQueue>,
     ack: Arc<Mutex<Option<HelloAck>>>,
     pos: (i32, i32),
+    control: Arc<EncoderControl>,
+    bitrate_inicial: u32,
 ) {
     let connection: Connection = Arc::new(Mutex::new(None));
 
@@ -317,15 +380,31 @@ fn serve(
                 "tablet conectada: {}x{} @ {} fps, codec {}",
                 negotiated.width, negotiated.height, negotiated.fps, negotiated.codec
             );
+            eventos::log(&format!(
+                "tablet conectada {}x{} en ({}, {})",
+                negotiated.width, negotiated.height, pos.0, pos.1
+            ));
+            // R6: toda conexión nueva empieza con un IDR. La tablet también lo
+            // pide por el wire; repetirlo aquí cubre clientes que no lo hacen.
+            if let Err(e) = control.send("KEYFRAME") {
+                eprintln!("pidiendo keyframe inicial: {}", e);
+            }
             *ack.lock().unwrap() = Some(negotiated);
             let reader = match stream.try_clone() {
                 Ok(r) => r,
                 Err(_) => continue,
             };
             *connection.lock().unwrap() = Some(stream);
-            read_messages(reader, Arc::clone(&queue), Arc::clone(&ack));
+            read_messages(
+                reader,
+                Arc::clone(&queue),
+                Arc::clone(&ack),
+                Arc::clone(&control),
+                bitrate_inicial,
+            );
             *connection.lock().unwrap() = None;
             ack.lock().unwrap().take();
+            eventos::log("tablet desconectada, esperando otra conexión");
         }
     });
 }
@@ -420,10 +499,17 @@ fn inject_input(
         .map_err(|e| format!("escribiendo evento: {}", e))
 }
 
-fn read_messages(mut reader: TcpStream, queue: Arc<FrameQueue>, ack: Arc<Mutex<Option<HelloAck>>>) {
+fn read_messages(
+    mut reader: TcpStream,
+    queue: Arc<FrameQueue>,
+    ack: Arc<Mutex<Option<HelloAck>>>,
+    control: Arc<EncoderControl>,
+    bitrate_inicial: u32,
+) {
     let mut device: Option<VirtualTouch> = None;
     let mut desktop: Option<Desktop> = None;
     let mut inputs = 0u64;
+    let mut regulator = BitrateController::new(bitrate_inicial);
     let mut header = [0u8; 14];
     loop {
         if reader.read_exact(&mut header).is_err() {
@@ -442,9 +528,40 @@ fn read_messages(mut reader: TcpStream, queue: Arc<FrameQueue>, ack: Arc<Mutex<O
         match decode(&buf) {
             Ok(Message::Feedback(f)) => {
                 println!(
-                    "Feedback pts={} latencia={}ms cola={} descartados={}",
-                    f.pts, f.decode_ms, f.queue_depth, f.dropped
+                    "Feedback pts={} latencia={}ms cola={} descartados={} bitrate={}",
+                    f.pts,
+                    f.decode_ms,
+                    f.queue_depth,
+                    f.dropped,
+                    regulator.actual()
                 );
+                if let Action::Set(kbps) =
+                    regulator.sample(f.decode_ms, f.queue_depth, f.dropped, Instant::now())
+                {
+                    let motivo = format!(
+                        "latencia={}ms cola={} descartados={}",
+                        f.decode_ms, f.queue_depth, f.dropped
+                    );
+                    if let Err(e) = control.send(&format!("BITRATE {}", kbps)) {
+                        eprintln!("ajustando bitrate: {}", e);
+                        continue;
+                    }
+                    println!(
+                        "F5: bitrate {} kbps (techo {}, {})",
+                        kbps,
+                        regulator.techo(),
+                        motivo
+                    );
+                    eventos::log(&format!("bitrate {} kbps ({})", kbps, motivo));
+                }
+            }
+            Ok(Message::KeyframeReq) => {
+                println!("F5: keyframe solicitado por la tablet");
+                if let Err(e) = control.send("KEYFRAME") {
+                    eprintln!("keyframe bajo demanda: {}", e);
+                } else {
+                    eventos::log("keyframe forzado a petición de la tablet");
+                }
             }
             Ok(Message::Ping) => {
                 // La respuesta se escribe por el hilo escritor para no
@@ -463,6 +580,7 @@ fn read_messages(mut reader: TcpStream, queue: Arc<FrameQueue>, ack: Arc<Mutex<O
             }
             Ok(Message::Goodbye(reason)) => {
                 println!("tablet despidió con razón {}", reason);
+                eventos::log(&format!("tablet despidió con razón {}", reason));
                 return;
             }
             Ok(Message::Hello(_)) => {
@@ -511,44 +629,37 @@ fn main() -> Result<(), String> {
     };
     println!("drm-format={}", modifier);
 
-    let caps = format!(
-        "video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format={},width={},height={}",
-        modifier, opt.width, opt.height
-    );
-    let bitrate = format!("bitrate={}", opt.bitrate_kbps);
-    let key_int_max = format!("key-int-max={}", opt.fps);
+    let control_path = std::env::temp_dir().join(format!(
+        "portico-encode-{}.sock",
+        std::process::id()
+    ));
     println!(
-        "cadena: pipewiresrc path={} ! {} ! vapostproc ! VAMemory/NV12 ! vah264enc {} {} aud=true ! h264parse",
-        node, caps, bitrate, key_int_max
+        "codificador: {} node={} {}x{}@{} bitrate={} kbps",
+        opt.encoder_script, node, opt.width, opt.height, opt.fps, opt.bitrate_kbps
     );
 
-    let mut encoder_child = Command::new("gst-launch-1.0")
+    let mut encoder_child = Command::new("python3")
         .args([
-            "-q",
-            "pipewiresrc",
-            &format!("path={}", node),
-            "!",
-            &caps,
-            "!",
-            "vapostproc",
-            "!",
-            "video/x-raw(memory:VAMemory),format=NV12",
-            "!",
-            "vah264enc",
-            &bitrate,
-            &key_int_max,
-            "aud=true",
-            "!",
-            "h264parse",
-            "config-interval=-1",
-            "!",
-            "fdsink",
-            "fd=1",
+            &opt.encoder_script,
+            "--node",
+            &node.to_string(),
+            "--width",
+            &opt.width.to_string(),
+            "--height",
+            &opt.height.to_string(),
+            "--fps",
+            &opt.fps.to_string(),
+            "--bitrate",
+            &opt.bitrate_kbps.to_string(),
+            "--modifier",
+            &modifier,
+            "--control",
+            &control_path.to_string_lossy(),
         ])
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()
-        .map_err(|e| format!("gst-launch: {}", e))?;
+        .map_err(|e| format!("codificador: {}", e))?;
     let mut encoded = encoder_child.stdout.take().ok_or("sin stdout del encoder")?;
 
     let queue = Arc::new(FrameQueue::new());
@@ -559,8 +670,20 @@ fn main() -> Result<(), String> {
     });
     let listener = TcpListener::bind(("127.0.0.1", opt.port))
         .map_err(|e| format!("escucha en {}: {}", opt.port, e))?;
-    serve(listener, Arc::clone(&queue), Arc::clone(&ack), pos);
+    let control = Arc::new(EncoderControl::new(control_path.clone()));
+    serve(
+        listener,
+        Arc::clone(&queue),
+        Arc::clone(&ack),
+        pos,
+        Arc::clone(&control),
+        opt.bitrate_kbps,
+    );
     println!("esperando tablet en 127.0.0.1:{}", opt.port);
+    eventos::log(&format!(
+        "portico-video iniciado: {}x{}@{} bitrate={} kbps",
+        opt.width, opt.height, opt.fps, opt.bitrate_kbps
+    ));
 
     let start = Instant::now();
     let mut pending = Vec::new();

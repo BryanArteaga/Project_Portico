@@ -119,6 +119,33 @@ El dispositivo debe aparecer con `Capabilities: pointer` y `Size` igual al escri
 
 Si el output se mueve con `niri msg output HDMI-A-1 position set ...` mientras la app está abierta, hay que reconectar la tablet: `portico-video` toma la posición del `HelloAck` al negociar.
 
+## Robustez y diagnóstico (F5)
+
+`portico-video` ya no usa `gst-launch-1.0`: corre `scripts/encode.py`, el mismo pipeline con un socket UNIX de control. Eso permite dos cosas sin reiniciar el codificador:
+
+- **Bitrate adaptativo.** Cada `Feedback` alimenta un controlador con histéresis: 5 muestras seguidas por encima de 60 ms, cola ≥ 2 o descartes bajan el bitrate un 20 % hasta 2500 kbps; 45 muestras sanas lo suben hasta el valor configurado. Hay 3 s de enfriamiento entre cambios.
+- **Keyframe bajo demanda.** El host fuerza un IDR al conectar y cuando llega `KeyframeReq` de la tablet, que lo envía en cada handshake. Se ve como `F5: keyframe solicitado` en el log del host y `[encode] keyframe forzado` en el del codificador.
+
+El redirect USB se repara solo: `portico-host` revisa cada segundo `adb devices` y `adb reverse --list`. Si la tablet vuelve o el redirect desapareció, reaplica `adb reverse tcp:8787 tcp:8787`. Desconectar y reconectar el cable recupera imagen y toque sin tocar niri. Para correr solo F2 sin este vigilante: `portico-host --no-reverse`.
+
+### Diagnóstico
+
+```sh
+./target/debug/portico-host --diagnostico
+```
+
+Muestra el estado del conector y de `/dev/uinput`, los outputs de niri, `adb devices`, `adb reverse --list`, quién escucha en 8787, el dispositivo `Portico Pointer` y los últimos 20 eventos. El registro vivo está en `/tmp/portico-eventos.log` (o `$TMPDIR/portico-eventos.log`).
+
+### Arranque desde la sesión
+
+No se instala nada por defecto. Si quieres que arranque al iniciar niri, agrega a `~/.config/niri/config.kdl`:
+
+```kdl
+spawn-sh-at-startup "/home/brste/Project/Project_Portico/scripts/iniciar.sh"
+```
+
+`scripts/iniciar.sh` levanta `portico-host` y `portico-video` en segundo plano dentro de la sesión; la app de la tablet se abre igual que siempre. Para no dejarlo activo, quita esa línea. Nada de servicios systemd.
+
 ## Detener y deshacer
 
 ```sh

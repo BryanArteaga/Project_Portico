@@ -21,7 +21,7 @@ use portico_wire::{
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -41,6 +41,10 @@ struct Frame {
 
 type Queue = Arc<Mutex<VecDeque<Frame>>>;
 type Writer = Arc<Mutex<Option<TcpStream>>>;
+
+/// Frames descartados por cola llena desde el último `Feedback`. Se pone a
+/// cero al reportar para que el host vea la tendencia, no un total acumulado.
+type Dropped = Arc<AtomicU64>;
 
 /// Eventos táctiles pendientes, coordinados por `android_main` y el hilo de red.
 type TouchQueue = Arc<Mutex<VecDeque<Input>>>;
@@ -94,6 +98,7 @@ fn android_main(app: AndroidApp) {
     let writer: Writer = Arc::new(Mutex::new(None));
     let touches: TouchQueue = Arc::new(Mutex::new(VecDeque::with_capacity(16)));
     let stop = Arc::new(AtomicBool::new(false));
+    let dropped: Dropped = Arc::new(AtomicU64::new(0));
 
     let mut codec: Option<MediaCodec> = None;
     // Se conserva vivo mientras el codec esté configurado sobre esa superficie.
@@ -143,6 +148,11 @@ fn android_main(app: AndroidApp) {
         }
         if terminate {
             println!("[portico] TerminateWindow, soltando MediaCodec");
+            // Despedida ordenada antes de cerrar: el host lo registra y deja
+            // de esperar frames de esta conexión.
+            if let Some(socket) = writer.lock().unwrap().as_mut() {
+                let _ = socket.write_all(&encode(&Message::Goodbye(4)));
+            }
             stop.store(true, Ordering::SeqCst);
             codec = None;
             _window = None;
@@ -190,7 +200,10 @@ fn android_main(app: AndroidApp) {
                             let q = Arc::clone(&queue);
                             let w = Arc::clone(&writer);
                             let s = Arc::clone(&stop);
-                            network = Some(thread::spawn(move || network_loop(q, w, s)));
+                            let dropped_network = Arc::clone(&dropped);
+                            network = Some(thread::spawn(move || {
+                                network_loop(q, w, s, dropped_network)
+                            }));
                         }
                     }
                     Err(error) => println!("[portico] no se pudo crear MediaCodec: {}", error),
@@ -200,7 +213,7 @@ fn android_main(app: AndroidApp) {
 
         if let Some(decoder) = codec.as_ref() {
             let (new_submitted, new_rendered) =
-                service_codec(decoder, &queue, &writer, &mut pending);
+                service_codec(decoder, &queue, &writer, &mut pending, &dropped);
             submitted += new_submitted;
             rendered += new_rendered;
             if last_report.elapsed() >= Duration::from_secs(2) {
@@ -236,12 +249,19 @@ fn make_codec(window: &NativeWindow) -> Result<MediaCodec, String> {
     Ok(codec)
 }
 
-fn network_loop(queue: Queue, writer: Writer, stop: Arc<AtomicBool>) {
+fn network_loop(queue: Queue, writer: Writer, stop: Arc<AtomicBool>, dropped: Dropped) {
+    let mut intentos = 0u32;
     while !stop.load(Ordering::SeqCst) {
+        intentos += 1;
         let mut stream = match TcpStream::connect((HOST, PORT)) {
             Ok(stream) => stream,
             Err(error) => {
-                println!("[portico] conectando a {}:{}: {}", HOST, PORT, error);
+                if intentos == 1 || intentos % 20 == 0 {
+                    println!(
+                        "[portico] conectando a {}:{} (intento {}): {}",
+                        HOST, PORT, intentos, error
+                    );
+                }
                 thread::sleep(Duration::from_millis(500));
                 continue;
             }
@@ -272,10 +292,18 @@ fn network_loop(queue: Queue, writer: Writer, stop: Arc<AtomicBool>) {
             continue;
         }
         match decode(&ack) {
-            Ok(Message::HelloAck(a)) => println!(
-                "[portico] negociado {}x{} @ {} fps, codec {}, {} bps",
-                a.width, a.height, a.fps, a.codec, a.bitrate_bps
-            ),
+            Ok(Message::HelloAck(a)) => {
+                println!(
+                    "[portico] negociado {}x{} @ {} fps, codec {}, {} bps (conexión {})",
+                    a.width, a.height, a.fps, a.codec, a.bitrate_bps, intentos
+                );
+                // R6: el primer access unit después de cada conexión debe ser
+                // un IDR, o el decodificador arranca en negro.
+                if let Err(error) = stream.write_all(&encode(&Message::KeyframeReq)) {
+                    println!("[portico] no se pudo pedir keyframe: {}", error);
+                    continue;
+                }
+            }
             other => {
                 println!("[portico] handshake inesperado: {:?}", other.map(|_| ()));
                 thread::sleep(Duration::from_millis(500));
@@ -287,7 +315,7 @@ fn network_loop(queue: Queue, writer: Writer, stop: Arc<AtomicBool>) {
             *writer.lock().unwrap() = Some(clone);
         }
         println!("[portico] recibiendo frames");
-        read_frames(&mut stream, &queue, &stop);
+        read_frames(&mut stream, &queue, &stop, &dropped);
         *writer.lock().unwrap() = None;
         if !stop.load(Ordering::SeqCst) {
             println!("[portico] host desconectado, reintentando");
@@ -296,7 +324,7 @@ fn network_loop(queue: Queue, writer: Writer, stop: Arc<AtomicBool>) {
     }
 }
 
-fn read_frames(stream: &mut TcpStream, queue: &Queue, stop: &AtomicBool) {
+fn read_frames(stream: &mut TcpStream, queue: &Queue, stop: &AtomicBool, dropped: &Dropped) {
     let mut header = [0u8; 14];
     loop {
         if stop.load(Ordering::SeqCst) {
@@ -328,6 +356,7 @@ fn read_frames(stream: &mut TcpStream, queue: &Queue, stop: &AtomicBool) {
                 let mut q = queue.lock().unwrap();
                 while q.len() >= 3 {
                     q.pop_front();
+                    dropped.fetch_add(1, Ordering::Relaxed);
                 }
                 q.push_back(frame);
             }
@@ -351,6 +380,7 @@ fn service_codec(
     queue: &Queue,
     writer: &Writer,
     pending: &mut HashMap<u32, Instant>,
+    dropped: &Dropped,
 ) -> (u64, u64) {
     let mut sent = 0;
     let mut shown = 0;
@@ -401,11 +431,12 @@ fn service_codec(
                     let decode_ms = arrived.elapsed().as_millis().min(u16::MAX as u128) as u16;
                     let depth = queue.lock().unwrap().len().min(u8::MAX as usize) as u8;
                     if let Some(socket) = writer.lock().unwrap().as_mut() {
+                        let recientes = dropped.swap(0, Ordering::Relaxed);
                         let feedback = Feedback {
                             pts,
                             decode_ms,
                             queue_depth: depth,
-                            dropped: 0,
+                            dropped: recientes.min(u8::MAX as u64) as u8,
                         };
                         let _ = socket.write_all(&encode(&Message::Feedback(feedback)));
                     }

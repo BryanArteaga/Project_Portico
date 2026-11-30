@@ -43,6 +43,8 @@ UScreen pide Android 8.1+ y moreland pide Android 10+, así que quedan fuera de 
 | Perfil L0 | 800×1280 @ 60 Hz, H.264, ~6–8 Mbit/s | Coincide con el panel medido y pasa holgado por el pixel clock HDMI (~68 MHz) |
 | Compatibilidad superior | Negociación de capacidades | Los bits desconocidos se ignoran; lo demás se negocia hacia arriba |
 | Transporte | Un TCP sobre `adb reverse`, `TCP_NODELAY`, backpressure por descarte de frames | Sin WiFi y sin WebRTC en v1 |
+| Control del encoder (F5) | `scripts/encode.py` con GStreamer desde Python y un socket UNIX de control, en vez de `gst-launch-1.0` | Permite cambiar `bitrate` y enviar `GstForceKeyUnit` sin reiniciar el pipeline; Python y `gi` ya están presentes para el cliente de ScreenCast |
+| Reconexión (F5) | `portico-host` vigila `adb devices` y `adb reverse --list` y reaplica el redirect | El cable puede caerse sin que niri se entere; la tablet ya reintentaba la conexión cada 500 ms |
 
 Versiones confirmadas de los crates Android: `android-activity` 0.6.1, `ndk` 0.9.0, `cargo-apk` 0.10.0.
 

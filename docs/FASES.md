@@ -6,7 +6,6 @@ Regla de avance: no se pasa de fase sin evidencia ejecutable. Cada fase deja un 
 
 ### Backlog
 
-- [ ] F5 — Robustez y diagnóstico (M4)
 - [ ] F6 — Cierre de 1.0 (release)
 - [ ] F7 — Perfiles superiores (M5, fuera de 1.0)
 
@@ -21,6 +20,7 @@ Ninguna fase en este momento.
 - [x] F2 — Output virtual en niri (M1). Cerrada el 2026-11-28. Evidencia: `evidence/F2-salida.txt` muestra `HDMI-A-1` a 800×1280@59.928 en (1366, 0) con el patrón de prueba, y el rollback a un solo output con el conector en `disconnected`.
 - [x] F3 — Video por USB (M2). Cerrada el 2026-11-28. Evidencia: `evidence/F3-video.txt` y `evidence/F3-tablet.png`: H.264 a 800×1280@60 por `adb reverse`, 736 frames sin descartes y latencia mediana de 38 ms.
 - [x] F4 — Táctil de vuelta (M3). Cerrada el 2026-11-30. Evidencia: `evidence/F4-input.txt`: puntero absoluto vía `/dev/uinput`, clic desde el panel interno enfoca el extendido y el arrastre no se reinicia en la frontera.
+- [x] F5 — Robustez y diagnóstico (M4). Cerrada el 2026-11-30. Evidencia: `evidence/F5-robustez.txt` y `evidence/F5-tablet.png`: bitrate adaptativo, keyframe bajo demanda, `adb reverse` reaplicado solo y reconexión USB real sin reiniciar niri.
 
 ### Reglas del tablero
 
@@ -89,6 +89,7 @@ Orden de entrada:
 - **Tareas:** bitrate adaptativo por `Feedback`, keyframe bajo demanda, reconexión tras desconectar el cable, CLI con `--diagnostico`, autostart desde la sesión, registro de eventos.
 - **Salida:** `portico-host --diagnostico` y una sesión completa de reconexión grabada.
 - **Aceptación:** desconectar y reconectar el USB recupera imagen y toque sin reiniciar niri.
+- **Estado:** completada el 2026-11-30. El codificador pasa de `gst-launch` a `scripts/encode.py` con un socket de control para cambiar bitrate y forzar IDR sin reiniciar el pipeline. El watchdog vigila `adb devices` y `adb reverse --list` y reaplica el redirect cuando la tablet vuelve. Evidencia en `evidence/F5-robustez.txt`.
 
 ## F6 — Cierre de 1.0
 

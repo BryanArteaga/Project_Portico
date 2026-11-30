@@ -1,0 +1,79 @@
+F5 — Robustez y diagnóstico, evidencia 2026-11-30
+
+$ cargo test --offline
+  running 0 tests
+  test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+  running 9 tests
+  test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+  running 12 tests
+  test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+  running 0 tests
+  test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+Los 9 tests nuevos son del controlador de bitrate (histéresis, piso, techo y
+enfriamiento). Los 12 de `portico-wire` siguen en verde: el protocolo no cambió.
+
+$ ./target/debug/portico-host --diagnostico (partes relevantes)
+  output DRM solicitado: card0-HDMI-A-1
+  estado del conector: connected
+  uinput: Permissions(FilePermissions { mode: 0o020660 (crw-rw----) })
+  Output "Chimei Innolux Corporation 0x14D6 Unknown" (eDP-1)
+    Logical position: 0, 0
+    Logical size: 1366x768
+  Output "Unknown Unknown Unknown" (HDMI-A-1)
+    Logical position: 1366, 0
+    Logical size: 800x1280
+  adb devices:
+  D8TNU20520400209	device
+  adb reverse:
+  (reverse) tcp:8787 tcp:8787
+  escucha 8787: LISTEN 0      128        127.0.0.1:8787       0.0.0.0:*    users:(("portico-video",pid=884,fd=5))
+  libinput: Device:                  Portico Pointer
+  libinput: Size:                    2165x1279mm
+  libinput: Capabilities:            pointer
+
+Bitrate adaptativo (registro /tmp/portico-eventos.log):
+  10:04:35 bitrate 2500 kbps (latencia=62ms cola=0 descartados=0)
+  10:05:09 bitrate 5600 kbps (latencia=100ms cola=0 descartados=0)
+  10:05:25 bitrate 5600 kbps (latencia=77ms cola=1 descartados=0)
+  10:06:33 bitrate 5600 kbps (latencia=70ms cola=0 descartados=0)
+  10:08:50 bitrate 5600 kbps (latencia=61ms cola=0 descartados=0)
+  10:09:55 bitrate 5600 kbps (latencia=91ms cola=0 descartados=0)
+
+Keyframe bajo demanda (portico-video.log):
+  F5: keyframe solicitado por la tablet
+  [encode] keyframe forzado
+  [encode] keyframe forzado
+El host lo fuerza al conectar y la tablet lo pide por el wire en cada conexión.
+
+Reconexión física: el usuario desconectó y volvió a conectar el cable USB.
+Registro /tmp/portico-eventos.log, ventana exacta:
+  10:07:35 tablet desconectada, esperando otra conexión
+  10:07:36 tablet desconectada del USB
+  10:07:46 tablet detectada por adb
+  10:07:46 adb reverse tcp:8787 reaplicado
+  10:07:46 tablet conectada 800x1280 en (1366, 0)
+  10:07:46 keyframe forzado a petición de la tablet
+
+Reconexión con el binario final (caída y vuelta del servidor de video):
+  tablet: host desconectado, reintentando -> negociado ... (conexión 10)
+  host:   tablet conectada + keyframe forzado
+
+niri sigue vivo, sin reinicio:
+  Output "Chimei Innolux Corporation 0x14D6 Unknown" (eDP-1)
+    Logical position: 0, 0
+    Logical size: 1366x768
+  Output "Unknown Unknown Unknown" (HDMI-A-1)
+    Logical position: 1366, 0
+    Logical size: 800x1280
+
+Despedida ordenada (Back en la tablet, con el APK final):
+  host: tablet despidió con razón 4 (apagado normal)
+
+Toque tras reconectar (eDP-1 -> HDMI-A-1):
+  antes:   Output "Chimei Innolux Corporation 0x14D6 Unknown" (eDP-1)
+  después: Output "Unknown Unknown Unknown" (HDMI-A-1)
+  Title: "cmatrix ~"
+  App ID: "kitty"
+
+Imagen en la tablet tras reconectar: evidence/F5-tablet.png (800x1280, no negra).

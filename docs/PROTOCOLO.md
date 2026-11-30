@@ -87,8 +87,8 @@ El host convierte `x`/`y` a píxeles del output con `pos_x`/`pos_y` del `HelloAc
 1. La tablet abre la conexión y manda `Hello`. El host responde `HelloAck`.
 2. La versión elegida es la menor entre host y tablet.
 3. El host elige el codec de la intersección. Si no hay uno común, envía `Goodbye` con razón 2.
-4. El primer frame después de conectar, y el primero tras una reconexión, debe ser keyframe.
-5. Si la cola supera dos frames, se descarta el más viejo y se informa en `Feedback`.
+4. El primer frame después de conectar, y el primero tras una reconexión, debe ser keyframe. La tablet envía `KeyframeReq` al recibir `HelloAck` y el host fuerza un IDR también por su cuenta, para cubrir clientes que no lo pidan. El host puede responder al mismo mensaje en cualquier momento (por ejemplo al cambiar de conexión).
+5. Si la cola supera dos frames, se descarta el más viejo y se informa en `Feedback` como `dropped`. El host usa ese valor, junto con `decode_ms` y `queue_depth`, para mover el bitrate con histéresis.
 6. Ante un tipo desconocido, se responde `Goodbye` con razón 3 y se cierra. No se asume que el otro habla una versión futura.
 7. Los bits de capacidad que ninguno de los dos conoce se ignoran.
 

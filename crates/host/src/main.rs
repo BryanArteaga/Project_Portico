@@ -1,11 +1,15 @@
-//! F2: crear un output real en niri sobre un conector DRM libre.
+//! F2/F5: crear el output real en niri y mantener vivo el enlace con la tablet.
 //! Sin dependencias externas; solo std y comandos del sistema.
+
+#[path = "eventos.rs"]
+mod eventos;
 
 use std::env;
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -171,6 +175,72 @@ fn spawn_pattern(name: &str, width: u16, height: u16, fps: u8) -> Result<Child, 
         .map_err(|e| e.to_string())
 }
 
+/// Salida de un comando externo, o texto vacío si no está instalado.
+fn comando(programa: &str, args: &[&str]) -> String {
+    Command::new(programa)
+        .args(args)
+        .output()
+        .map(|out| String::from_utf8_lossy(&out.stdout).to_string())
+        .unwrap_or_default()
+}
+
+fn adb(args: &[&str]) -> Result<String, String> {
+    let out = Command::new("adb")
+        .args(args)
+        .output()
+        .map_err(|e| format!("adb: {}", e))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).to_string())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
+fn tablet_presente() -> bool {
+    adb(&["devices"])
+        .map(|texto| {
+            texto
+                .lines()
+                .skip(1)
+                .any(|linea| linea.trim_end().ends_with("\tdevice"))
+        })
+        .unwrap_or(false)
+}
+
+fn reverse_activo() -> bool {
+    adb(&["reverse", "--list"])
+        .map(|texto| texto.contains("tcp:8787 tcp:8787"))
+        .unwrap_or(false)
+}
+
+/// R7: el cable puede caerse sin que niri se entere. Este hilo reaplica el
+/// `adb reverse` en cuanto la tablet vuelve, o si el redirect desapareció por
+/// otra causa (por ejemplo un `adb reverse --remove` accidental).
+fn vigilar_reverse(stop: Arc<AtomicBool>) {
+    let mut presente = false;
+    while stop.load(Ordering::SeqCst) {
+        let ahora = tablet_presente();
+        if ahora != presente {
+            presente = ahora;
+            eventos::log(if ahora {
+                "tablet detectada por adb"
+            } else {
+                "tablet desconectada del USB"
+            });
+        }
+        if ahora && !reverse_activo() {
+            match adb(&["reverse", "tcp:8787", "tcp:8787"]) {
+                Ok(_) => {
+                    println!("F5: adb reverse tcp:8787 reaplicado");
+                    eventos::log("adb reverse tcp:8787 reaplicado");
+                }
+                Err(e) => eprintln!("F5: no se pudo reaplicar adb reverse: {}", e),
+            }
+        }
+        thread::sleep(Duration::from_secs(1));
+    }
+}
+
 fn diagnostico(output: &str) {
     let connector = Connector::new(output);
     println!("output DRM solicitado: {}", output);
@@ -184,6 +254,28 @@ fn diagnostico(output: &str) {
         Ok(text) => println!("niri outputs:\n{}", text),
         Err(e) => println!("niri no responde: {}", e),
     }
+    println!("adb devices:\n{}", comando("adb", &["devices"]));
+    println!(
+        "adb reverse:\n{}",
+        comando("adb", &["reverse", "--list"])
+    );
+    let puertos = comando("ss", &["-ltnp"]);
+    for line in puertos.lines().filter(|line| line.contains(":8787")) {
+        println!("escucha 8787: {}", line.trim());
+    }
+    let puntero = comando("libinput", &["list-devices"]);
+    let desde = puntero
+        .lines()
+        .position(|line| line.contains("Portico Pointer"));
+    if let Some(inicio) = desde {
+        for line in puntero.lines().skip(inicio).take(8) {
+            println!("libinput: {}", line.trim());
+        }
+    } else {
+        println!("libinput: sin Portico Pointer");
+    }
+    println!("últimos eventos ({}):", eventos::path().display());
+    print!("{}", eventos::tail(20));
 }
 
 fn main() -> Result<(), String> {
@@ -198,6 +290,7 @@ fn main() -> Result<(), String> {
     let mut y: i32 = 0;
     let mut pattern = true;
     let mut diag = false;
+    let mut vigilar = true;
 
     let mut i = 0;
     while i < args.len() {
@@ -239,6 +332,7 @@ fn main() -> Result<(), String> {
                 }
             }
             "--no-pattern" => pattern = false,
+            "--no-reverse" => vigilar = false,
             "--diagnostico" => diag = true,
             _ => {}
         }
@@ -278,11 +372,18 @@ fn main() -> Result<(), String> {
         }
     }
 
-    println!("F2 listo. Ctrl-C para restaurar el conector.");
+    let stop_vigilancia = Arc::new(AtomicBool::new(true));
+    if vigilar {
+        let stop = Arc::clone(&stop_vigilancia);
+        thread::spawn(move || vigilar_reverse(stop));
+    }
+
+    println!("F2/F5 listo. Ctrl-C para restaurar el conector.");
     while RUNNING.load(Ordering::SeqCst) {
         thread::sleep(Duration::from_millis(200));
     }
 
+    stop_vigilancia.store(false, Ordering::SeqCst);
     if let Some(mut child) = pattern_child {
         let _ = child.kill();
     }

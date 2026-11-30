@@ -210,6 +210,10 @@ impl VirtualTouch {
             ioctl_ptr(fd, UI_DEV_SETUP, setup.as_ptr())?;
             ioctl(fd, UI_DEV_CREATE, 0)?;
         }
+        // libinput descubre el nodo de forma asíncrona. Sin esta pausa, el
+        // primer toque tras crear el dispositivo (justo después de una
+        // reconexión) puede llegar antes de que niri conozca el puntero.
+        thread::sleep(Duration::from_millis(100));
         let guard = DeviceGuard(file.try_clone()?);
         Ok(Self {
             file,
