@@ -39,7 +39,7 @@ UScreen pide Android 8.1+ y moreland pide Android 10+, así que quedan fuera de 
 | Herramientas Android | SDK command-line tools + NDK + build-tools por `sdkmanager`, más un JDK para `d8` | No hace falta el IDE ni Gradle |
 | Origen del código | Proyecto nuevo, clean-room, con Encaje solo como referencia de técnica | Encaje no tiene licencia (`license: null`, endpoint `/license` da 404); no se puede fork-ear legalmente. Además arrastra gtk4, winit/x11, webrtc y otras dependencias pesadas |
 | Alcance 1.0 | Solo USB y video→táctil | Mantener el primer hito chico y verificable |
-| Entrada | `MotionEvent` en la tablet → `/dev/uinput` en el host | No requiere root ni UHID en la tablet. UHID sirve para inyectar eventos hacia Android, que no es este caso |
+| Entrada | `MotionEvent` en la tablet → coordenadas 0..65535 → `/dev/uinput` en el host como **puntero absoluto** | No requiere root ni UHID en la tablet. Un touchscreen virtual queda asociado a un output concreto y salta en la frontera al reordenarse los monitores; un puntero con coordenadas globales no depende de ese orden |
 | Perfil L0 | 800×1280 @ 60 Hz, H.264, ~6–8 Mbit/s | Coincide con el panel medido y pasa holgado por el pixel clock HDMI (~68 MHz) |
 | Compatibilidad superior | Negociación de capacidades | Los bits desconocidos se ignoran; lo demás se negocia hacia arriba |
 | Transporte | Un TCP sobre `adb reverse`, `TCP_NODELAY`, backpressure por descarte de frames | Sin WiFi y sin WebRTC en v1 |

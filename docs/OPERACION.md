@@ -103,6 +103,22 @@ Hay que usar `custom-mode`, no `mode`: sin EDID el conector forzado solo anuncia
 
 El autostart, cuando exista, se hace con `spawn-sh-at-startup` en `~/.config/niri/config.kdl`, dentro de la sesión de niri. Nada de servicios systemd: el host usa runit con elogind.
 
+## Entrada táctil (F4)
+
+`portico-video` crea un **puntero absoluto** en `/dev/uinput` al recibir el primer `Input` de la tablet. No hace falta iniciar nada más ni ejecutar comandos como root: la regla `99-uinput.rules` ya dio acceso al grupo `input`.
+
+Verificación rápida, con la app abierta y un dedo en la tablet:
+
+```sh
+libinput list-devices | grep -A12 'Portico Pointer'
+adb shell input tap 120 90
+niri msg focused-output
+```
+
+El dispositivo debe aparecer con `Capabilities: pointer` y `Size` igual al escritorio completo (por ejemplo `2165x1279` para `eDP-1` de 1366 px más el extendido de 800 px). El tap debe enfocar `HDMI-A-1` aunque antes estuviera enfocado `eDP-1`. El recorrido se mide en coordenadas globales, así que al cruzar de un output a otro no hay reinicio ni salto.
+
+Si el output se mueve con `niri msg output HDMI-A-1 position set ...` mientras la app está abierta, hay que reconectar la tablet: `portico-video` toma la posición del `HelloAck` al negociar.
+
 ## Detener y deshacer
 
 ```sh
@@ -135,4 +151,4 @@ Si una sesión prolongada se corta por suspensión, se puede desactivar temporal
 | Pantalla negra en la tablet | `adb reverse` caído o primer frame no keyframe | Rehacer `adb reverse` y reconectar |
 | Imagen congelada | Cola llena y frames descartados | Bajar bitrate o resolución; mirar `Feedback` |
 | Latencia alta | Decode software o panel lento | Confirmar `OMX.qcom.video.decoder.avc` y medir de nuevo |
-| El toque no mueve el cursor | Falta `uinput` o la rotación está mal | Verificar permisos y el mapeo en `host/input` |
+| El toque no mueve el cursor | Falta `uinput` o la posición del output cambió | Verificar permisos, `libinput list-devices` y reconectar la tablet |

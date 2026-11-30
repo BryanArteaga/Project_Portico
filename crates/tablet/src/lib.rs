@@ -6,15 +6,16 @@
 
 #![cfg(target_os = "android")]
 
-use android_activity::{AndroidApp, MainEvent, PollEvent};
+use android_activity::input::{InputEvent, MotionAction};
+use android_activity::{AndroidApp, InputStatus, MainEvent, PollEvent};
 use ndk::media::media_codec::{
     DequeuedInputBufferResult, DequeuedOutputBufferInfoResult, MediaCodec, MediaCodecDirection,
 };
 use ndk::media::media_format::MediaFormat;
 use ndk::native_window::NativeWindow;
 use portico_wire::{
-    decode, encode, Feedback, Hello, Message, CODEC_H264, FLAG_KEYFRAME, INPUT_TOUCH, MAX_FRAME_LEN,
-    VERSION,
+    decode, encode, Feedback, Hello, Input, Message, CODEC_H264, FLAG_KEYFRAME, INPUT_TOUCH,
+    MAX_FRAME_LEN, SOURCE_TOUCH, VERSION,
 };
 
 use std::collections::{HashMap, VecDeque};
@@ -41,12 +42,57 @@ struct Frame {
 type Queue = Arc<Mutex<VecDeque<Frame>>>;
 type Writer = Arc<Mutex<Option<TcpStream>>>;
 
+/// Eventos táctiles pendientes, coordinados por `android_main` y el hilo de red.
+type TouchQueue = Arc<Mutex<VecDeque<Input>>>;
+
+/// Normaliza una coordenada de la vista a 0..65535. Android entrega píxeles
+/// relativos al `ANativeWindow` de la Activity.
+fn normalize(coord: f32, size: u16) -> u16 {
+    if !coord.is_finite() || size == 0 {
+        return 0;
+    }
+    ((coord / size as f32) * 65535.0).round().clamp(0.0, 65535.0) as u16
+}
+
+/// Convierte un `MotionEvent` a mensajes del wire. Los dedos secundarios se
+/// ignoran en v1: el protocolo representa un único puntero activo.
+fn motion_inputs(event: &android_activity::input::MotionEvent<'_>) -> Vec<Input> {
+    let action = event.action();
+    let pointer_index = if matches!(action, MotionAction::Down | MotionAction::Up) {
+        event.pointer_index()
+    } else {
+        0
+    };
+    let Some(pointer) = event.pointers().nth(pointer_index) else {
+        return Vec::new();
+    };
+    let down = matches!(
+        action,
+        MotionAction::Down | MotionAction::Move | MotionAction::PointerDown
+    );
+    let pressure = if down {
+        ((pointer.pressure().clamp(0.0, 1.0)) * 65535.0).round() as u16
+    } else {
+        0
+    };
+    vec![Input {
+        source: SOURCE_TOUCH,
+        id: pointer.pointer_id() as u16,
+        x: normalize(pointer.x(), WIDTH),
+        y: normalize(pointer.y(), HEIGHT),
+        pressure,
+        buttons: if down { 1 } else { 0 },
+        ts_us: 0,
+    }]
+}
+
 #[unsafe(no_mangle)]
 fn android_main(app: AndroidApp) {
     println!("[portico] android_main iniciado");
 
     let queue: Queue = Arc::new(Mutex::new(VecDeque::with_capacity(4)));
     let writer: Writer = Arc::new(Mutex::new(None));
+    let touches: TouchQueue = Arc::new(Mutex::new(VecDeque::with_capacity(16)));
     let stop = Arc::new(AtomicBool::new(false));
 
     let mut codec: Option<MediaCodec> = None;
@@ -56,6 +102,7 @@ fn android_main(app: AndroidApp) {
     let mut pending: HashMap<u32, Instant> = HashMap::new();
     let mut submitted = 0u64;
     let mut rendered = 0u64;
+    let mut inputs_sent = 0u64;
     let mut last_report = Instant::now();
 
     loop {
@@ -67,6 +114,27 @@ fn android_main(app: AndroidApp) {
             PollEvent::Main(MainEvent::InitWindow { .. }) => init = true,
             PollEvent::Main(MainEvent::TerminateWindow { .. }) => terminate = true,
             PollEvent::Main(MainEvent::Destroy) => destroy = true,
+            PollEvent::Main(MainEvent::InputAvailable) => {
+                match app.input_events_iter() {
+                    Ok(mut iter) => loop {
+                        let read = iter.next(|input| match input {
+                            InputEvent::MotionEvent(motion) => {
+                                let mut queue = touches.lock().unwrap();
+                                queue.extend(motion_inputs(&motion));
+                                while queue.len() > 16 {
+                                    queue.pop_front();
+                                }
+                                InputStatus::Handled
+                            }
+                            _ => InputStatus::Unhandled,
+                        });
+                        if !read {
+                            break;
+                        }
+                    },
+                    Err(error) => println!("[portico] input_events_iter: {}", error),
+                }
+            }
             _ => {}
         });
 
@@ -81,6 +149,31 @@ fn android_main(app: AndroidApp) {
             *writer.lock().unwrap() = None;
             pending.clear();
         }
+        // Los eventos táctiles salen por el mismo socket que el Feedback,
+        // bajo el mutex del escritor: no compiten con la lectura de frames.
+        {
+            let pending: Vec<Input> = {
+                let mut q = touches.lock().unwrap();
+                q.drain(..).collect()
+            };
+            if !pending.is_empty() {
+                if let Some(socket) = writer.lock().unwrap().as_mut() {
+                    for input in pending {
+                        if socket.write_all(&encode(&Message::Input(input))).is_err() {
+                            break;
+                        }
+                        inputs_sent += 1;
+                        if inputs_sent == 1 || inputs_sent % 60 == 0 {
+                            println!(
+                                "[portico] input #{}: x={} y={} p={} down={}",
+                                inputs_sent, input.x, input.y, input.pressure, input.pressure > 0
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
         if init {
             if let Some(native_window) = app.native_window() {
                 match make_codec(&native_window) {

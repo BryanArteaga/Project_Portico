@@ -19,6 +19,10 @@ pub const INPUT_PEN: u32 = 1 << 1;
 pub const INPUT_PRESSURE: u32 = 1 << 2;
 pub const INPUT_TILT: u32 = 1 << 3;
 
+/// Valores de `Input::source` en el wire v1.
+pub const SOURCE_TOUCH: u8 = 0;
+pub const SOURCE_PEN: u8 = 1;
+
 pub const GOODBYE_UNKNOWN_TYPE: u8 = 3;
 pub const L0_BITRATE: u32 = 7_000_000;
 

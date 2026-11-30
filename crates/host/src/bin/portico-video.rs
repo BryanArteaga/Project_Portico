@@ -8,6 +8,7 @@ use std::collections::VecDeque;
 use std::env;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -15,8 +16,14 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use portico_wire::{
-    decode, encode, negotiate, HelloAck, Message, CODEC_H264, FLAG_KEYFRAME, VERSION,
+    decode, encode, negotiate, HelloAck, Input, Message, CODEC_H264, FLAG_KEYFRAME,
+    SOURCE_PEN, SOURCE_TOUCH, VERSION,
 };
+
+#[path = "../uinput.rs"]
+mod uinput;
+
+use uinput::{to_output, Desktop, Touch, VirtualTouch};
 
 static RUNNING: AtomicBool = AtomicBool::new(true);
 
@@ -217,7 +224,42 @@ impl FrameQueue {
 
 type Connection = Arc<Mutex<Option<TcpStream>>>;
 
-fn serve(listener: TcpListener, queue: Arc<FrameQueue>, ack: Arc<Mutex<Option<HelloAck>>>) {
+/// Posición lógica actual del output extendido en niri. F2 la coloca a la
+/// derecha del panel interno; si el usuario la mueve, el puntero la sigue.
+fn output_position(output: &str) -> Result<(i32, i32), String> {
+    let name = output
+        .strip_prefix("card")
+        .and_then(|rest| rest.split_once('-').map(|(_, tail)| tail))
+        .unwrap_or(output);
+    let text = Command::new("niri")
+        .args(["msg", "outputs"])
+        .output()
+        .map_err(|e| format!("niri msg outputs: {}", e))?
+        .stdout;
+    let text = String::from_utf8_lossy(&text);
+    let mut found = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with("Output ") && line.ends_with(&format!("({})", name)) {
+            found = true;
+        } else if found {
+            if let Some(rest) = line.strip_prefix("Logical position: ") {
+                let mut parts = rest.split(',');
+                let x = parts.next().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+                let y = parts.next().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+                return Ok((x, y));
+            }
+        }
+    }
+    Err(format!("{} no tiene posición lógica", name))
+}
+
+fn serve(
+    listener: TcpListener,
+    queue: Arc<FrameQueue>,
+    ack: Arc<Mutex<Option<HelloAck>>>,
+    pos: (i32, i32),
+) {
     let connection: Connection = Arc::new(Mutex::new(None));
 
     // Escritor: un mensaje completo por write_all para no mezclar frames.
@@ -254,13 +296,19 @@ fn serve(listener: TcpListener, queue: Arc<FrameQueue>, ack: Arc<Mutex<Option<He
                     continue;
                 }
             };
-            let negotiated = match negotiate(VERSION, CODEC_H264, &hello) {
+            let mut negotiated = match negotiate(VERSION, CODEC_H264, &hello) {
                 Ok(a) => a,
                 Err(_) => {
                     let _ = stream.write_all(&encode(&Message::Goodbye(2)));
                     continue;
                 }
             };
+            negotiated.pos_x = pos.0 as i16;
+            negotiated.pos_y = pos.1 as i16;
+            println!(
+                "output en ({}, {}), tamaño {}x{}",
+                negotiated.pos_x, negotiated.pos_y, negotiated.width, negotiated.height
+            );
             let ack_bytes = encode(&Message::HelloAck(negotiated));
             if stream.write_all(&ack_bytes).is_err() {
                 continue;
@@ -275,14 +323,107 @@ fn serve(listener: TcpListener, queue: Arc<FrameQueue>, ack: Arc<Mutex<Option<He
                 Err(_) => continue,
             };
             *connection.lock().unwrap() = Some(stream);
-            read_messages(reader, Arc::clone(&queue));
+            read_messages(reader, Arc::clone(&queue), Arc::clone(&ack));
             *connection.lock().unwrap() = None;
             ack.lock().unwrap().take();
         }
     });
 }
 
-fn read_messages(mut reader: TcpStream, queue: Arc<FrameQueue>) {
+/// Extensión lógica del escritorio. Se consulta una vez, al primer evento,
+/// para que el rango del eje absoluto cubra todos los outputs de niri.
+fn desktop_bounds() -> Result<Desktop, String> {
+    let out = Command::new("niri")
+        .args(["msg", "outputs"])
+        .output()
+        .map_err(|e| format!("niri msg outputs: {}", e))?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut pos = (0i32, 0i32);
+    let mut min_x = i32::MAX;
+    let mut min_y = i32::MAX;
+    let mut max_x = i32::MIN;
+    let mut max_y = i32::MIN;
+    for line in text.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("Logical position: ") {
+            let mut parts = rest.split(',');
+            let x = parts.next().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+            let y = parts.next().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+            pos = (x, y);
+        } else if let Some(rest) = line.strip_prefix("Logical size: ") {
+            let mut parts = rest.split('x');
+            let w = parts.next().and_then(|s| s.trim().parse::<i32>().ok()).unwrap_or(0);
+            let h = parts.next().and_then(|s| s.trim().parse::<i32>().ok()).unwrap_or(0);
+            min_x = min_x.min(pos.0);
+            min_y = min_y.min(pos.1);
+            max_x = max_x.max(pos.0 + w - 1);
+            max_y = max_y.max(pos.1 + h - 1);
+        }
+    }
+    if min_x == i32::MAX || min_y == i32::MAX {
+        return Err("niri no informó de outputs".into());
+    }
+    Ok(Desktop {
+        min_x,
+        min_y,
+        max_x,
+        max_y,
+    })
+}
+
+/// Convierte `Input` del wire a un evento global del puntero virtual. Se suma
+/// la posición lógica del output para que el movimiento sea continuo al cruzar
+/// la frontera entre pantallas, sin depender de la asociación de libinput.
+fn inject_input(
+    input: Input,
+    ack: &Arc<Mutex<Option<HelloAck>>>,
+    device: &mut Option<VirtualTouch>,
+    desktop: &mut Option<Desktop>,
+) -> Result<(), String> {
+    if input.source != SOURCE_TOUCH && input.source != SOURCE_PEN {
+        return Ok(());
+    }
+    let negotiated = *ack.lock().unwrap();
+    let Some(a) = negotiated else { return Ok(()) };
+    if device.is_none() {
+        let bounds = match *desktop {
+            Some(d) => d,
+            None => {
+                let d = desktop_bounds()?;
+                println!(
+                    "F4: escritorio ({}, {}) a ({}, {})",
+                    d.min_x, d.min_y, d.max_x, d.max_y
+                );
+                *desktop = Some(d);
+                d
+            }
+        };
+        *device = Some(
+            VirtualTouch::open(Path::new("/dev/uinput"), bounds)
+                .map_err(|e| format!("abriendo /dev/uinput: {}", e))?,
+        );
+        println!("F4: puntero absoluto virtual creado");
+    }
+    let touch = Touch {
+        x: a.pos_x as i32 + to_output(input.x, a.width),
+        y: a.pos_y as i32 + to_output(input.y, a.height),
+        pressure: input.pressure,
+        down: input.pressure > 0,
+    };
+    device
+        .as_mut()
+        .unwrap()
+        .send(touch)
+        .map_err(|e| format!("escribiendo evento: {}", e))
+}
+
+fn read_messages(mut reader: TcpStream, queue: Arc<FrameQueue>, ack: Arc<Mutex<Option<HelloAck>>>) {
+    let mut device: Option<VirtualTouch> = None;
+    let mut desktop: Option<Desktop> = None;
+    let mut inputs = 0u64;
     let mut header = [0u8; 14];
     loop {
         if reader.read_exact(&mut header).is_err() {
@@ -309,6 +450,16 @@ fn read_messages(mut reader: TcpStream, queue: Arc<FrameQueue>) {
                 // La respuesta se escribe por el hilo escritor para no
                 // competir con los frames.
                 queue.push(encode(&Message::Pong));
+            }
+            Ok(Message::Input(input)) => {
+                if let Err(e) = inject_input(input, &ack, &mut device, &mut desktop) {
+                    eprintln!("inyectando input: {}", e);
+                } else {
+                    inputs += 1;
+                    if inputs == 1 || inputs % 60 == 0 {
+                        println!("F4: input #{} x={} y={} p={}", inputs, input.x, input.y, input.pressure);
+                    }
+                }
             }
             Ok(Message::Goodbye(reason)) => {
                 println!("tablet despidió con razón {}", reason);
@@ -402,9 +553,13 @@ fn main() -> Result<(), String> {
 
     let queue = Arc::new(FrameQueue::new());
     let ack: Arc<Mutex<Option<HelloAck>>> = Arc::new(Mutex::new(None));
+    let pos = output_position(&opt.output).unwrap_or_else(|e| {
+        eprintln!("no se pudo leer la posición del output: {}", e);
+        (0, 0)
+    });
     let listener = TcpListener::bind(("127.0.0.1", opt.port))
         .map_err(|e| format!("escucha en {}: {}", opt.port, e))?;
-    serve(listener, Arc::clone(&queue), Arc::clone(&ack));
+    serve(listener, Arc::clone(&queue), Arc::clone(&ack), pos);
     println!("esperando tablet en 127.0.0.1:{}", opt.port);
 
     let start = Instant::now();

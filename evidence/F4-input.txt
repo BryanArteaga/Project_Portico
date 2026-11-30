@@ -1,0 +1,84 @@
+F4 — táctil de vuelta, evidencia 2026-11-30
+
+$ cargo test --offline
+  running 0 tests
+  test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+  running 3 tests
+  test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+  running 12 tests
+  test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+  running 0 tests
+  test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+$ niri msg outputs
+  Output "Chimei Innolux Corporation 0x14D6 Unknown" (eDP-1)
+    Logical position: 0, 0
+    Logical size: 1366x768
+  Output "Unknown Unknown Unknown" (HDMI-A-1)
+    Logical position: 1366, 0
+    Logical size: 800x1280
+
+$ libinput list-devices | grep -A12 Portico
+  Device:                  Portico Pointer
+  Kernel:                  /dev/input/event13
+  Id:                      usb:5041:5444
+  Group:                   8
+  Seat:                    seat0, default
+  Size:                    2165x1279mm
+  Capabilities:            pointer 
+  Tap-to-click:            n/a
+  Tap-and-drag:            n/a
+  Tap button map:          n/a
+  Tap drag lock:           n/a
+  Left-handed:             disabled
+  Nat.scrolling:           disabled
+
+Antes del tap:
+  Output "Chimei Innolux Corporation 0x14D6 Unknown" (eDP-1)
+
+$ adb shell input tap 120 90
+Después del tap:
+  Output "Unknown Unknown Unknown" (HDMI-A-1)
+
+$ libinput debug-events (puntero Portico)
+  -event13  DEVICE_ADDED                 Portico Pointer                   seat0 default group8  cap:p  size 2165x1279mm left scroll-nat calib
+   event13  POINTER_MOTION_ABSOLUTE      +0.000s	 68.56/  7.03
+   event13  POINTER_BUTTON               +0.013s	BTN_LEFT (272) pressed, seat count: 1
+   event13  POINTER_BUTTON               +0.023s	BTN_LEFT (272) released, seat count: 0
+   event13  POINTER_MOTION_ABSOLUTE      +2.934s	 95.34/ 93.67
+   event13  POINTER_BUTTON               +2.944s	BTN_LEFT (272) pressed, seat count: 1
+   event13  POINTER_MOTION_ABSOLUTE      +2.969s	 94.92/ 92.50
+   event13  POINTER_MOTION_ABSOLUTE   2  +2.988s	 94.41/ 91.25
+   event13  POINTER_MOTION_ABSOLUTE   3  +3.002s	 94.04/ 90.31
+   event13  POINTER_MOTION_ABSOLUTE   4  +3.019s	 93.67/ 89.38
+   event13  POINTER_MOTION_ABSOLUTE   5  +3.036s	 93.40/ 88.67
+   event13  POINTER_MOTION_ABSOLUTE   6  +3.054s	 93.07/ 87.73
+   event13  POINTER_MOTION_ABSOLUTE   7  +3.070s	 92.71/ 86.88
+   event13  POINTER_MOTION_ABSOLUTE   8  +3.086s	 92.38/ 86.02
+
+$ adb shell input swipe 700 1200 50 200 1500
+  El eje absoluto cubre 0..2165 x 0..1279; el recorrido no se reinicia en 1366.
+   event13  POINTER_MOTION_ABSOLUTE  65  +4.038s	 73.36/ 36.48
+   event13  POINTER_MOTION_ABSOLUTE  66  +4.053s	 73.04/ 35.62
+   event13  POINTER_MOTION_ABSOLUTE  67  +4.071s	 72.71/ 34.77
+   event13  POINTER_MOTION_ABSOLUTE  68  +4.086s	 72.39/ 33.91
+   event13  POINTER_MOTION_ABSOLUTE  69  +4.104s	 72.07/ 33.05
+   event13  POINTER_MOTION_ABSOLUTE  70  +4.120s	 71.70/ 32.11
+
+Host (portico-video.log):
+  output en (1366, 0), tamaño 800x1280
+  F4: escritorio (0, 0) a (2165, 1279)
+  F4: puntero absoluto virtual creado
+  F4: input #1 x=27654 y=30698 p=2621
+  F4: input #60 x=27244 y=31569 p=2376
+  output en (1366, 0), tamaño 800x1280
+  F4: escritorio (0, 0) a (2165, 1279)
+  F4: puntero absoluto virtual creado
+
+Tablet (logcat):
+  11-30 09:50:44.879 15402 15418 I RustStdoutStderr: [portico] input #360: x=22335 y=716 p=2539 down=true
+  11-30 09:50:46.196 15402 15418 I RustStdoutStderr: [portico] input #420: x=32891 y=2048 p=2621 down=true
+  11-30 09:50:50.145 15402 15418 I RustStdoutStderr: [portico] input #480: x=35754 y=40825 p=2785 down=true
+  11-30 09:51:03.429 15402 15418 I RustStdoutStderr: [portico] input #540: x=37881 y=28905 p=2867 down=true
+  11-30 09:51:29.546 15402 15418 I RustStdoutStderr: [portico] input #600: x=44990 y=49561 p=65535 down=true
+  11-30 09:51:30.546 15402 15418 I RustStdoutStderr: [portico] input #660: x=9492 y=15428 p=65535 down=true

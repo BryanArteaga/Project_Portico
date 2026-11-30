@@ -6,7 +6,6 @@ Regla de avance: no se pasa de fase sin evidencia ejecutable. Cada fase deja un 
 
 ### Backlog
 
-- [ ] F4 — Táctil de vuelta (M3)
 - [ ] F5 — Robustez y diagnóstico (M4)
 - [ ] F6 — Cierre de 1.0 (release)
 - [ ] F7 — Perfiles superiores (M5, fuera de 1.0)
@@ -21,6 +20,7 @@ Ninguna fase en este momento.
 - [x] F1 — Reconocimiento y protocolo (M0). Cerrada el 2026-11-28. Evidencia: 12 tests en verde y `tests/devices/AGS-L03.txt`.
 - [x] F2 — Output virtual en niri (M1). Cerrada el 2026-11-28. Evidencia: `evidence/F2-salida.txt` muestra `HDMI-A-1` a 800×1280@59.928 en (1366, 0) con el patrón de prueba, y el rollback a un solo output con el conector en `disconnected`.
 - [x] F3 — Video por USB (M2). Cerrada el 2026-11-28. Evidencia: `evidence/F3-video.txt` y `evidence/F3-tablet.png`: H.264 a 800×1280@60 por `adb reverse`, 736 frames sin descartes y latencia mediana de 38 ms.
+- [x] F4 — Táctil de vuelta (M3). Cerrada el 2026-11-30. Evidencia: `evidence/F4-input.txt`: puntero absoluto vía `/dev/uinput`, clic desde el panel interno enfoca el extendido y el arrastre no se reinicia en la frontera.
 
 ### Reglas del tablero
 
@@ -81,6 +81,7 @@ Orden de entrada:
 - **Tareas:** `MotionEvent` → coordenadas normalizadas → mensaje `Input` → `/dev/uinput`, mapeo de rotación y resolución.
 - **Salida:** clic y arrastre funcionando.
 - **Aceptación:** arrastrar una ventana desde el panel interno al extendido no salta en la frontera.
+- **Estado:** completada el 2026-11-30. Se usa un puntero absoluto, no un touchscreen, para que libinput no asocie el dispositivo a un output concreto; las coordenadas son globales y suman `pos_x`/`pos_y` del output negociado. Evidencia en `evidence/F4-input.txt`.
 
 ## F5 — Robustez y diagnóstico
 

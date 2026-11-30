@@ -71,6 +71,8 @@ Payload H.264 en formato Annex-B. `flags` tiene el bit 0 en 1 cuando es keyframe
 
 Un levantamiento de dedo se reporta con `pressure = 0` y el mismo `id`.
 
+El host convierte `x`/`y` a píxeles del output con `pos_x`/`pos_y` del `HelloAck`, de modo que el evento inyectado tenga coordenadas globales. Así el arrastre no salta al cruzar la frontera entre outputs.
+
 ## Feedback
 
 | Campo | Tipo | Significado |
