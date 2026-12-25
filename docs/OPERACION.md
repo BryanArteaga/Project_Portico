@@ -12,7 +12,7 @@ gst-inspect-1.0 vah264enc
 id
 ```
 
-Esperado: el serial `D8TNU20520400209` en `adb devices`, el HDMI en `disconnected`, `vah264enc` disponible y el usuario en los grupos `video` e `input`.
+Esperado: el serial `<serial>` en `adb devices`, el HDMI en `disconnected`, `vah264enc` disponible y el usuario en los grupos `video` e `input`.
 
 ## Reglas udev
 
@@ -141,7 +141,7 @@ Muestra el estado del conector y de `/dev/uinput`, los outputs de niri, `adb dev
 No se instala nada por defecto. Si quieres que arranque al iniciar niri, agrega a `~/.config/niri/config.kdl`:
 
 ```kdl
-spawn-sh-at-startup "/home/brste/Project/Project_Portico/scripts/iniciar.sh"
+spawn-sh-at-startup "$HOME/Project/Project_Portico/scripts/iniciar.sh"
 ```
 
 `scripts/iniciar.sh` levanta `portico-host` y `portico-video` en segundo plano dentro de la sesión; la app de la tablet se abre igual que siempre. Para no dejarlo activo, quita esa línea. Nada de servicios systemd.

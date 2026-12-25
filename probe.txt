@@ -2,7 +2,7 @@
 
 ## adb devices
 List of devices attached
-D8TNU20520400209       device usb:1-1 product:AGS model:AGS_L03 device:HWAGS-Q transport_id:2
+<serial>       device usb:1-1 product:AGS model:AGS_L03 device:HWAGS-Q transport_id:2
 
 
 ## identidad

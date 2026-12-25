@@ -24,7 +24,7 @@ $ ./target/debug/portico-host --diagnostico (partes relevantes)
     Logical position: 1366, 0
     Logical size: 800x1280
   adb devices:
-  D8TNU20520400209	device
+  <serial>	device
   adb reverse:
   (reverse) tcp:8787 tcp:8787
   escucha 8787: LISTEN 0      128        127.0.0.1:8787       0.0.0.0:*    users:(("portico-video",pid=884,fd=5))

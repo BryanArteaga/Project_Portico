@@ -1,12 +1,12 @@
 # Pórtico — registro de decisiones
 
-Fecha: 2026-11-27. Estado: plan acordado, todavía sin ejecutar.
+Fecha: 2026-11-27. Estado: fases F0–F5 implementadas y verificadas; ver [FASES.md](FASES.md).
 
 ## 1. Nombre y ubicación
 
 - Nombre del proyecto: **Pórtico**.
 - Slug sugerido para GitHub: `portico` (o `portico-second-screen` si se quiere más descriptivo). Hay repos ajenos llamados `portico`, pero eso no impide usarlo en una cuenta propia.
-- Ruta local: `/home/brste/Project/Project_Portico`.
+- Ruta local: el directorio donde se clone el repositorio.
 - Nombres derivados: `portico-wire` para el protocolo compartido, `portico-host` para el binario de la PC, `portico-android` para el de la tablet.
 
 ## 2. Objetivo
@@ -19,7 +19,7 @@ Datos sacados de la tablet conectada por `adb`. Es el objetivo mínimo de compat
 
 | Dato | Valor |
 |---|---|
-| Dispositivo | HUAWEI AGS-L03 (MediaPad T3 10), serial `D8TNU20520400209` |
+| Dispositivo | HUAWEI AGS-L03 (MediaPad T3 10), serial `<serial>` |
 | Android | 7.0, SDK 24, parche 2019-06-01 |
 | SoC | Snapdragon 425, `msm8937`, ~1,8 GB de RAM |
 | Panel | 800×1280 @ 60 Hz, 181 dpi |

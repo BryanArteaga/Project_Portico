@@ -7,7 +7,7 @@ Datos tomados de la tablet conectada por `adb`. Es el mínimo que debe soportar 
 | Dato | Valor |
 |---|---|
 | Dispositivo | HUAWEI AGS-L03 (MediaPad T3 10) |
-| Serial | `D8TNU20520400209` |
+| Serial | `<serial>` |
 | Android | 7.0, SDK 24, parche 2019-06-01 |
 | SoC | Snapdragon 425 (`msm8937`), ~1,8 GB |
 | Panel | 800×1280 @ 60 Hz, 181 dpi |
